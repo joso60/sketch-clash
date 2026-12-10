@@ -2,6 +2,14 @@
 name = "sketch-clash"
 version = "0.1.0"
 requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "pydantic>=2.0.0",
+    "numpy>=2.0.0",
+    "scikit-learn==1.9.1",
+    "pillow>=10.0.0",
+    "joblib>=1.4.0",
+]
 
 [tool.vercel]
 entrypoint = "app_sketch_clash:app"

@@ -11,7 +11,6 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel
 from PIL import Image
-import uvicorn
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MODELS_DIR = os.path.join(BASE_DIR, "models")
@@ -630,5 +629,6 @@ def predict(req: PredictRequest):
 
 
 if __name__ == "__main__":
+    import uvicorn
     threading.Timer(1.0, lambda: webbrowser.open("http://127.0.0.1:7861")).start()
     uvicorn.run(app, host="127.0.0.1", port=7861, log_level="warning")
