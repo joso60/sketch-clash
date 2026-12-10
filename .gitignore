@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+student1_submission/
+Sketch_Clash_Student3_Handoff/
+Sketch_Clash_Student3_Handoff.zip
+.DS_Store

@@ -1,0 +1,24 @@
+{
+  "model": "RandomForestClassifier",
+  "best_params": {
+    "max_depth": null,
+    "max_features": "sqrt",
+    "n_estimators": 200
+  },
+  "cv_train_accuracy": 0.8993,
+  "test_accuracy": 0.8988,
+  "test_macro_precision": 0.9007,
+  "test_macro_recall": 0.8988,
+  "test_macro_f1": 0.8992,
+  "train_tuning_seconds": 44.73,
+  "test_inference_seconds": 0.1781,
+  "classes": [
+    "apple",
+    "cat",
+    "house",
+    "car",
+    "tree",
+    "fish"
+  ],
+  "random_state": 42
+}

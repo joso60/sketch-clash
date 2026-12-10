@@ -1,0 +1,21 @@
+Random Forest Evaluation Report (CPCS-331 Sketch Clash)
+=======================================================
+Best Params (Train CV): {'max_depth': None, 'max_features': 'sqrt', 'n_estimators': 200}
+CV Train Accuracy:      89.93%
+Test Accuracy:          89.88%
+Macro Precision:        90.07%
+Macro Recall:           89.88%
+Macro F1-Score:         89.92%
+
+              precision    recall  f1-score   support
+
+       apple     0.9766    0.9400    0.9580       400
+         cat     0.8141    0.8100    0.8120       400
+       house     0.9516    0.8850    0.9171       400
+         car     0.8973    0.9175    0.9073       400
+        tree     0.9406    0.9500    0.9453       400
+        fish     0.8241    0.8900    0.8558       400
+
+    accuracy                         0.8988      2400
+   macro avg     0.9007    0.8987    0.8992      2400
+weighted avg     0.9007    0.8988    0.8992      2400
