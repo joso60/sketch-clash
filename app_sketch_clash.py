@@ -3,11 +3,12 @@ import io
 import json
 import os
 import threading
+import urllib.request
 import webbrowser
 import joblib
 import numpy as np
 from fastapi import FastAPI
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel
 from PIL import Image
 import uvicorn
@@ -15,40 +16,78 @@ import uvicorn
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MODELS_DIR = os.path.join(BASE_DIR, "models")
 DATA_DIR = os.path.join(BASE_DIR, "shared_dataset")
+TMP_CACHE_DIR = "/tmp/sketch_clash_cache"
 
-RF_MODEL_PATH = os.path.join(MODELS_DIR, "random_forest_model.joblib")
-KNN_MODEL_PATHS = [
-    os.path.join(MODELS_DIR, "knn_model.pkl"),
-    os.path.join(MODELS_DIR, "knn_model.joblib"),
-]
-
-with open(os.path.join(DATA_DIR, "classes.json"), "r", encoding="utf-8") as f:
-    CLASSES = json.load(f)
-
-rf_model = joblib.load(RF_MODEL_PATH) if os.path.exists(RF_MODEL_PATH) else None
-if rf_model is not None and hasattr(rf_model, "n_jobs"):
-    rf_model.n_jobs = 1
-
-_cached_knn = None
-for _kp in KNN_MODEL_PATHS:
-    if os.path.exists(_kp):
-        _cached_knn = joblib.load(_kp)
-        if hasattr(_cached_knn, "n_jobs"):
-            _cached_knn.n_jobs = 1
-        break
+RAW_BASE_URL = "https://raw.githubusercontent.com/joso60/sketch-clash/main"
+DEFAULT_CLASSES = ["apple", "cat", "house", "car", "tree", "fish"]
 
 
-def load_knn_if_available():
-    global _cached_knn
-    if _cached_knn is not None:
-        return _cached_knn
-    for kp in KNN_MODEL_PATHS:
-        if os.path.exists(kp):
-            _cached_knn = joblib.load(kp)
-            if hasattr(_cached_knn, "n_jobs"):
-                _cached_knn.n_jobs = 1
-            return _cached_knn
-    return None
+def load_classes() -> list[str]:
+    cls_path = os.path.join(DATA_DIR, "classes.json")
+    if os.path.exists(cls_path):
+        with open(cls_path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return DEFAULT_CLASSES
+
+
+CLASSES = load_classes()
+_rf_model = None
+_knn_model = None
+_best_examples = None
+
+
+def resolve_asset(rel_path: str) -> str | None:
+    """Return local path if present, otherwise download from GitHub into /tmp."""
+    local_path = os.path.join(BASE_DIR, rel_path)
+    if os.path.exists(local_path):
+        return local_path
+
+    os.makedirs(TMP_CACHE_DIR, exist_ok=True)
+    tmp_path = os.path.join(TMP_CACHE_DIR, os.path.basename(rel_path))
+    if not os.path.exists(tmp_path):
+        url = f"{RAW_BASE_URL}/{rel_path}"
+        urllib.request.urlretrieve(url, tmp_path)
+    return tmp_path if os.path.exists(tmp_path) else None
+
+
+def get_rf_model():
+    global _rf_model
+    if _rf_model is None:
+        p = resolve_asset("models/random_forest_model.joblib")
+        if p and os.path.exists(p):
+            _rf_model = joblib.load(p)
+            if hasattr(_rf_model, "n_jobs"):
+                _rf_model.n_jobs = 1
+    return _rf_model
+
+
+def get_knn_model():
+    global _knn_model
+    if _knn_model is None:
+        for rel in ["models/knn_model.pkl", "models/knn_model.joblib"]:
+            local_p = os.path.join(BASE_DIR, rel)
+            if os.path.exists(local_p):
+                _knn_model = joblib.load(local_p)
+                break
+        if _knn_model is None:
+            p = resolve_asset("models/knn_model.pkl")
+            if p and os.path.exists(p):
+                _knn_model = joblib.load(p)
+        if _knn_model is not None and hasattr(_knn_model, "n_jobs"):
+            _knn_model.n_jobs = 1
+    return _knn_model
+
+
+def get_best_examples() -> dict[str, dict]:
+    global _best_examples
+    if _best_examples is None:
+        p = resolve_asset("shared_dataset/best_examples.json")
+        if p and os.path.exists(p):
+            with open(p, "r", encoding="utf-8") as f:
+                _best_examples = json.load(f)
+        else:
+            _best_examples = {}
+    return _best_examples
 
 
 def preprocess_to_quickdraw(pil_img: Image.Image) -> tuple[np.ndarray, Image.Image]:
@@ -93,46 +132,6 @@ def pil_to_base64(img: Image.Image) -> str:
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
-
-
-def build_best_examples() -> dict[str, dict]:
-    """Load precomputed best examples instantly, or compute from X_test if missing."""
-    precomputed = os.path.join(DATA_DIR, "best_examples.json")
-    if os.path.exists(precomputed):
-        with open(precomputed, "r", encoding="utf-8") as f:
-            return json.load(f)
-
-    examples = {}
-    x_path = os.path.join(DATA_DIR, "X_test.npy")
-    y_path = os.path.join(DATA_DIR, "y_test.npy")
-    if rf_model is None or not os.path.exists(x_path) or not os.path.exists(y_path):
-        return examples
-
-    x_test = np.load(x_path)
-    y_test = np.load(y_path)
-    probs = rf_model.predict_proba(x_test)
-    rf_classes = [str(c) for c in rf_model.classes_]
-
-    for cls in CLASSES:
-        if cls not in rf_classes:
-            continue
-        cls_col = rf_classes.index(cls)
-        mask = np.where(y_test == cls)[0]
-        if len(mask) == 0:
-            continue
-        best_local = int(np.argmax(probs[mask, cls_col]))
-        best_idx = int(mask[best_local])
-        conf = float(probs[best_idx, cls_col]) * 100.0
-        img28 = Image.fromarray(x_test[best_idx].reshape(28, 28))
-        examples[cls] = {
-            "class": cls,
-            "confidence": round(conf, 1),
-            "image": pil_to_base64(img28),
-        }
-    return examples
-
-
-BEST_EXAMPLES = build_best_examples()
 
 
 class PredictRequest(BaseModel):
@@ -186,26 +185,6 @@ HTML_PAGE = """<!DOCTYPE html>
     background: var(--surface); border: 1px solid var(--border);
     border-radius: 12px; padding: 10px 8px; text-align: center;
     cursor: pointer; transition: border-color .15s, transform .15s;
-  }
-  .modal-backdrop {
-    position: fixed; inset: 0; background: rgba(2, 6, 23, 0.78);
-    display: none; align-items: center; justify-content: center; z-index: 50;
-  }
-  .modal-backdrop.open { display: flex; }
-  .modal-card {
-    background: var(--surface); border: 1px solid var(--accent); border-radius: 16px;
-    padding: 22px 26px; text-align: center; width: 320px; max-width: 90vw;
-    box-shadow: 0 20px 50px rgba(0,0,0,0.6);
-  }
-  .modal-card h3 { margin: 0 0 6px; color: var(--accent); text-transform: capitalize; }
-  .modal-card p { margin: 0 0 14px; font-size: 13px; color: var(--muted); }
-  .modal-img {
-    width: 180px; height: 180px; background: #000; border: 2px solid var(--border);
-    border-radius: 10px; image-rendering: pixelated; display: block; margin: 0 auto 14px;
-  }
-  .modal-close {
-    width: 100%; background: var(--card); color: var(--text); border: 1px solid var(--border);
-    padding: 9px; border-radius: 8px; font-weight: 700; cursor: pointer;
   }
   .ex-card:hover { border-color: var(--accent); transform: translateY(-1px); }
   .ex-card svg { width: 58px; height: 58px; display: block; margin: 0 auto 6px; }
@@ -370,7 +349,7 @@ HTML_PAGE = """<!DOCTYPE html>
         </div>
         <div>
           <div id="status" class="status-text">Draw a shape on the canvas and click <strong>Predict</strong>.</div>
-          <div class="status-sub">Tip: Draw big and centered, matching the reference shapes above.</div>
+          <div class="status-sub">Tip: Draw big and centered, or click any card above to stamp an example.</div>
         </div>
       </div>
 
@@ -385,9 +364,9 @@ HTML_PAGE = """<!DOCTYPE html>
       <div class="model-box" style="margin-bottom:0;">
         <div class="model-head">
           <div class="model-title">KNN (Student 1)</div>
-          <span id="knn_tag" class="model-tag">Pending</span>
+          <span id="knn_tag" class="model-tag">Active &bull; K=1</span>
         </div>
-        <div id="knn_bars"><span style="color:#64748b; font-size:13px;">Waiting for <code>models/knn_model.joblib</code></span></div>
+        <div id="knn_bars"><span style="color:#64748b; font-size:13px;">Waiting for drawing...</span></div>
       </div>
     </div>
   </div>
@@ -484,6 +463,7 @@ function clearPad() {
   document.getElementById("preview").src = "";
   document.getElementById("status").innerHTML = "Draw a shape on the canvas and click <strong>Predict</strong>.";
   document.getElementById("rf_bars").innerHTML = '<span style="color:#64748b; font-size:13px;">Waiting for drawing...</span>';
+  document.getElementById("knn_bars").innerHTML = '<span style="color:#64748b; font-size:13px;">Waiting for drawing...</span>';
 }
 
 function renderBars(elId, probs) {
@@ -493,7 +473,7 @@ function renderBars(elId, probs) {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 3);
   if (!entries.length) {
-    el.innerHTML = '<span style="color:#64748b; font-size:13px;">Waiting for <code>models/knn_model.joblib</code></span>';
+    el.innerHTML = '<span style="color:#64748b; font-size:13px;">Waiting for drawing...</span>';
     return;
   }
   el.innerHTML = entries.map(([cls, p], idx) => {
@@ -536,13 +516,11 @@ async function predict() {
     document.getElementById("status").innerHTML = res.status;
     renderBars("rf_bars", res.rf_probs || {});
     renderBars("knn_bars", res.knn_probs || {});
-    if (res.knn_probs && Object.keys(res.knn_probs).length > 0) {
-      document.getElementById("knn_tag").textContent = "Active";
-    }
   } finally {
     inFlight = false;
   }
 }
+
 async function stampBest(cls) {
   const resp = await fetch("/best-example/" + encodeURIComponent(cls));
   if (!resp.ok) return;
@@ -586,9 +564,14 @@ def index():
     return HTML_PAGE
 
 
+@app.get("/favicon.ico")
+def favicon():
+    return Response(status_code=204)
+
+
 @app.get("/best-example/{cls}")
 def best_example(cls: str):
-    item = BEST_EXAMPLES.get(cls)
+    item = get_best_examples().get(cls)
     if not item:
         return {"class": cls, "confidence": 0, "image": ""}
     return item
@@ -608,13 +591,14 @@ def predict(req: PredictRequest):
             "status": "Canvas is empty! Please draw a sketch first.",
         }
 
+    rf_model = get_rf_model()
     rf_probs, rf_top = {}, None
     if rf_model is not None:
         proba = rf_model.predict_proba(features)[0]
         rf_probs = {str(cls): float(p) for cls, p in zip(rf_model.classes_, proba)}
         rf_top = str(rf_model.classes_[int(np.argmax(proba))])
 
-    knn_model = load_knn_if_available()
+    knn_model = get_knn_model()
     knn_probs, knn_top = {}, None
     if knn_model is not None:
         knn_features = features.astype(np.float32)
