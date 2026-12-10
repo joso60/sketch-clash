@@ -26,10 +26,15 @@ with open(os.path.join(DATA_DIR, "classes.json"), "r", encoding="utf-8") as f:
     CLASSES = json.load(f)
 
 rf_model = joblib.load(RF_MODEL_PATH) if os.path.exists(RF_MODEL_PATH) else None
+if rf_model is not None and hasattr(rf_model, "n_jobs"):
+    rf_model.n_jobs = 1
+
 _cached_knn = None
 for _kp in KNN_MODEL_PATHS:
     if os.path.exists(_kp):
         _cached_knn = joblib.load(_kp)
+        if hasattr(_cached_knn, "n_jobs"):
+            _cached_knn.n_jobs = 1
         break
 
 
@@ -40,6 +45,8 @@ def load_knn_if_available():
     for kp in KNN_MODEL_PATHS:
         if os.path.exists(kp):
             _cached_knn = joblib.load(kp)
+            if hasattr(_cached_knn, "n_jobs"):
+                _cached_knn.n_jobs = 1
             return _cached_knn
     return None
 
@@ -89,7 +96,12 @@ def pil_to_base64(img: Image.Image) -> str:
 
 
 def build_best_examples() -> dict[str, dict]:
-    """Find the highest-confidence real test sketch per class for the UI modal."""
+    """Load precomputed best examples instantly, or compute from X_test if missing."""
+    precomputed = os.path.join(DATA_DIR, "best_examples.json")
+    if os.path.exists(precomputed):
+        with open(precomputed, "r", encoding="utf-8") as f:
+            return json.load(f)
+
     examples = {}
     x_path = os.path.join(DATA_DIR, "X_test.npy")
     y_path = os.path.join(DATA_DIR, "y_test.npy")

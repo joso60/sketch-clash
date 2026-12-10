@@ -3,6 +3,8 @@ results/
 train_random_forest.py
 shared_dataset/X_train.npy
 shared_dataset/y_train.npy
+shared_dataset/X_test.npy
+shared_dataset/y_test.npy
 student1_submission/
 Sketch_Clash_Student3_Handoff/
 Sketch_Clash_Student3_Handoff.zip
