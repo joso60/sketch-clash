@@ -365,7 +365,7 @@ HTML_PAGE = """<!DOCTYPE html>
 
       <div class="model-box">
         <div class="model-head">
-          <div class="model-title">Random Forest (Student 2)</div>
+          <div class="model-title">Random Forest</div>
           <span class="model-tag">Active &bull; 200 Trees</span>
         </div>
         <div id="rf_bars"><span style="color:#64748b; font-size:13px;">Waiting for drawing...</span></div>
@@ -373,7 +373,7 @@ HTML_PAGE = """<!DOCTYPE html>
 
       <div class="model-box" style="margin-bottom:0;">
         <div class="model-head">
-          <div class="model-title">KNN (Student 1)</div>
+          <div class="model-title">KNN</div>
           <span id="knn_tag" class="model-tag">Active &bull; K=1</span>
         </div>
         <div id="knn_bars"><span style="color:#64748b; font-size:13px;">Waiting for drawing...</span></div>
